@@ -3,6 +3,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <cctype>
 
 struct Puzzle {
     std::string title;
@@ -19,7 +20,7 @@ std::vector<Puzzle> puzzles = {
     {"Room 1: Encrypted Room",
      "Decode this Caesar cipher (shift 1): IBDL",
      "HACK",
-     {"Each letter is shifted forward by 1.", "I becomes H.", "The answer is HACK."}},
+     {"Shift each letter BACK by 1.", "I becomes H.", "The answer is HACK."}},
     {"Room 2: Binary Vault",
      "Convert binary 1010 to decimal.",
      "10",
@@ -36,6 +37,11 @@ int score = 0;
 std::string answer = "";
 bool finished = false;
 
+std::string toUpper(std::string s) {
+    for (char& c : s) c = std::toupper((unsigned char)c);
+    return s;
+}
+
 void showPuzzle() {
     std::cout << "\n=== " << puzzles[current].title << " ===" << std::endl;
     std::cout << puzzles[current].prompt << std::endl;
@@ -43,6 +49,8 @@ void showPuzzle() {
 }
 
 void submit() {
+    if (answer.empty()) return;
+
     if (answer == "?") {
         if (hintsUsed < (int)puzzles[current].hints.size()) {
             std::cout << "Hint: " << puzzles[current].hints[hintsUsed] << std::endl;
@@ -50,7 +58,7 @@ void submit() {
         } else {
             std::cout << "No more hints." << std::endl;
         }
-    } else if (answer == puzzles[current].answer) {
+    } else if (toUpper(answer) == puzzles[current].answer) {
         int points = 100 - hintsUsed * 20;
         score += points;
         std::cout << "Correct! +" << points << " points. Total: " << score << std::endl;
@@ -83,7 +91,6 @@ void loop() {
     SDL_SetRenderDrawColor(renderer, 10, 20, 40, 255);
     SDL_RenderClear(renderer);
 
-    // box colour: grey while playing, green when finished
     if (finished) SDL_SetRenderDrawColor(renderer, 0, 255, 120, 255);
     else          SDL_SetRenderDrawColor(renderer, 120, 120, 120, 255);
     SDL_RenderFillRect(renderer, &box);
