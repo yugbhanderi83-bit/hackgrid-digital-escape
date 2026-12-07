@@ -8,14 +8,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include "save.h"
-
-struct Puzzle {
-    std::string title;
-    std::string story;
-    std::string prompt;
-    std::string answer;
-    std::vector<std::string> hints;
-};
+#include "puzzles.h"
 
 struct Confetti { float x, y, vx, vy; SDL_Color c; };
 
@@ -44,24 +37,6 @@ const SDL_Color INPUTA = {4, 10, 26, 235};
 const int MAX_LIVES = 3;
 const int COLS = 40;
 const int GLYPHS = 12;
-
-std::vector<Puzzle> puzzles = {
-    {"Room 1: Encrypted Room",
-     "Door 1 is sealed with a scrambled access code. W4RD3N hid the password with a Caesar cipher.",
-     "Decode this Caesar cipher (every letter was shifted forward by 1):\n\nIBDL",
-     "HACK",
-     {"Shift each letter BACK by 1.", "I becomes H.", "The answer is HACK."}},
-    {"Room 2: Binary Vault",
-     "The vault door has a binary keypad. Computers count in 1s and 0s, and so must you.",
-     "The vault code is the decimal value of this binary number:\n\n1010",
-     "10",
-     {"Read the bits as 8, 4, 2, 1.", "8 + 2 = ?"}},
-    {"Room 3: Suspicious Inbox",
-     "You reach a guard's terminal. An email is waiting. Spot the trick and the final door opens.",
-     "Email from support@paypa1.com: \"Your account is locked! Send your password now.\"\n\nWhat is this kind of attack called? (one word)",
-     "PHISHING",
-     {"It sounds like catching fish, but spelled with PH.", "It starts with the letter P."}}
-};
 
 const char* ROOM_NAMES[3] = {"ENCRYPTED", "BINARY VAULT", "INBOX"};
 
