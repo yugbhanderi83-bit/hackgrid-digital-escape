@@ -10,6 +10,7 @@
 
 struct Puzzle {
     std::string title;
+    std::string story;
     std::string prompt;
     std::string answer;
     std::vector<std::string> hints;
@@ -17,10 +18,11 @@ struct Puzzle {
 
 struct Confetti { float x, y, vx, vy; SDL_Color c; };
 
-enum State { PLAYING, WON, LOST };
+enum State { INTRO, PLAYING, WON, LOST };
 
 SDL_Window* window;
 SDL_Renderer* renderer;
+TTF_Font* fontHuge;
 TTF_Font* fontBig;
 TTF_Font* font;
 TTF_Font* fontSmall;
@@ -44,14 +46,17 @@ const int GLYPHS = 12;
 
 std::vector<Puzzle> puzzles = {
     {"Room 1: Encrypted Room",
+     "Door 1 is sealed with a scrambled access code. W4RD3N hid the password with a Caesar cipher.",
      "Decode this Caesar cipher (every letter was shifted forward by 1):\n\nIBDL",
      "HACK",
      {"Shift each letter BACK by 1.", "I becomes H.", "The answer is HACK."}},
     {"Room 2: Binary Vault",
+     "The vault door has a binary keypad. Computers count in 1s and 0s, and so must you.",
      "The vault code is the decimal value of this binary number:\n\n1010",
      "10",
      {"Read the bits as 8, 4, 2, 1.", "8 + 2 = ?"}},
     {"Room 3: Suspicious Inbox",
+     "You reach a guard's terminal. An email is waiting. Spot the trick and the final door opens.",
      "Email from support@paypa1.com: \"Your account is locked! Send your password now.\"\n\nWhat is this kind of attack called? (one word)",
      "PHISHING",
      {"It sounds like catching fish, but spelled with PH.", "It starts with the letter P."}}
@@ -59,12 +64,27 @@ std::vector<Puzzle> puzzles = {
 
 const char* ROOM_NAMES[3] = {"ENCRYPTED", "BINARY VAULT", "INBOX"};
 
+const std::string STORY_TEXT =
+    "YEAR 2087. You are Subject 0x1, a hacker caught breaking into a megacorp network.\n\n"
+    "Your sentence: life inside NULL-SEC, a prison that exists only as code.\n\n"
+    "The warden AI, W4RD3N, locks every door with a puzzle. Crack all three and you walk free.\n\n"
+    "But every wrong answer sets off an alarm. Three alarms and the prison goes into permanent lockdown.";
+
+const std::string HOWTO_TEXT =
+    "- Read the clue and type your answer.\n\n"
+    "- Press Enter to submit it.\n\n"
+    "- Type ? for a hint. Each hint costs 20 points.\n\n"
+    "- You have 3 lives. A wrong answer triggers an alarm and costs one life.\n\n"
+    "- Solve all 3 rooms to escape.";
+
 int current = 0;
 int hintsUsed = 0;
 int score = 0;
 int dispScore = 0;
 int lives = MAX_LIVES;
-State state = PLAYING;
+State state = INTRO;
+int introPage = 0;
+Uint32 introStart = 0;
 std::string answer = "";
 std::string message = "Type your answer and press Enter.";
 SDL_Color msgColor = {255, 220, 100, 255};
@@ -180,19 +200,16 @@ void drawTextCentered(TTF_Font* f, const std::string& text, int cx, int y, SDL_C
 }
 
 void drawBackground(Uint32 t) {
-    // gradient
     for (int y = 0; y < 600; y += 4) {
         float k = y / 600.0f;
         SDL_Color c = {(Uint8)(8 + 12 * k), (Uint8)(14 - 4 * k), (Uint8)(35 + 15 * k), 255};
         fillRect({0, y, 800, 4}, c);
     }
-    // grid
     SDL_SetRenderDrawColor(renderer, 0, 220, 255, 14);
     for (int x = 0; x < 800; x += 50) SDL_RenderDrawLine(renderer, x, 0, x, 600);
     int off = (t / 40) % 50;
     for (int y = off - 50; y < 600; y += 50) SDL_RenderDrawLine(renderer, 0, y, 800, y);
 
-    // matrix rain
     for (int c = 0; c < COLS; c++) {
         rainY[c] += rainSpeed[c];
         if (rainY[c] > 600 + 10 * 18) {
@@ -214,6 +231,11 @@ void drawBackground(Uint32 t) {
     }
 }
 
+void startGame() {
+    state = PLAYING;
+    promptStart = SDL_GetTicks();
+}
+
 void submit() {
     if (state != PLAYING || answer.empty()) return;
 
@@ -229,7 +251,7 @@ void submit() {
     } else if (toUpper(answer) == puzzles[current].answer) {
         int points = 100 - hintsUsed * 20;
         score += points;
-        message = "Correct! +" + std::to_string(points) + " points.";
+        message = "Door unlocked! +" + std::to_string(points) + " points.";
         msgColor = GREEN;
         flashColor = GREEN;
         flash = 70;
@@ -248,37 +270,52 @@ void submit() {
         if (lives <= 0) {
             state = LOST;
         } else {
-            message = "Wrong answer! Lives left: " + std::to_string(lives);
+            message = "ALARM! Wrong answer. Lives left: " + std::to_string(lives);
             msgColor = RED;
         }
     }
     answer = "";
 }
 
-void loop() {
-    Uint32 t = SDL_GetTicks();
+void drawIntro(Uint32 t) {
+    // prison bars
+    for (int x = 60; x <= 740; x += 40)
+        fillRect({x, 40, 6, 520}, {60, 80, 120, 90});
+    fillRect({40, 40, 720, 8}, {60, 80, 120, 140});
+    fillRect({40, 552, 720, 8}, {60, 80, 120, 140});
 
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_RETURN) {
-            if (state == PLAYING) submit();
-            else restart();
-            continue;
-        }
-        if (state != PLAYING) continue;
-        if (e.type == SDL_TEXTINPUT) answer += e.text.text;
-        if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_BACKSPACE && !answer.empty())
-            answer.pop_back();
+    int blink = 150 + (int)(105 * std::sin(t * 0.006f));
+
+    if (introPage == 0) {
+        drawTextCentered(fontHuge, "HACKGRID", 400, 140, GREEN);
+        drawTextCentered(fontBig, "DIGITAL ESCAPE", 400, 235, CYAN);
+        SDL_Rect tag = {150, 320, 500, 90};
+        fillRect(tag, PANELA);
+        glowRect(tag, PURPLE);
+        drawTextCentered(font, "Locked inside a prison made of code.", 400, 335, WHITE);
+        drawTextCentered(font, "Solve the puzzles. Break out.", 400, 370, YELLOW);
+        drawTextCentered(font, "Press Enter to begin", 400, 470, {255, 220, 100, (Uint8)blink});
+    } else if (introPage == 1) {
+        drawTextCentered(fontBig, "THE STORY", 400, 55, CYAN);
+        SDL_Rect panel = {50, 110, 700, 390};
+        fillRect(panel, PANELA);
+        glowRect(panel, CYAN);
+        size_t n = std::min(STORY_TEXT.size(), (size_t)((t - introStart) / 14));
+        drawText(font, STORY_TEXT.substr(0, n), 70, 125, WHITE, 660);
+        drawTextCentered(font, "Press Enter to continue", 400, 525, {255, 220, 100, (Uint8)blink});
+    } else {
+        drawTextCentered(fontBig, "HOW TO ESCAPE", 400, 55, CYAN);
+        SDL_Rect panel = {50, 110, 700, 390};
+        fillRect(panel, PANELA);
+        glowRect(panel, GREEN);
+        size_t n = std::min(HOWTO_TEXT.size(), (size_t)((t - introStart) / 10));
+        drawText(font, HOWTO_TEXT.substr(0, n), 70, 125, WHITE, 660);
+        drawTextCentered(font, "Press Enter to start the escape", 400, 525, {255, 220, 100, (Uint8)blink});
     }
+}
 
-    if (dispScore < score) dispScore = std::min(score, dispScore + 2);
-    int ox = (int)(std::sin(t * 0.06f) * shake);
-    shake *= 0.92f;
-    if (shake < 0.3f) shake = 0;
-
-    drawBackground(t);
-
-    // ----- top bar -----
+void drawGame(Uint32 t, int ox) {
+    // top bar
     fillRect({0, 0, 800, 68}, PANELA);
     fillRect({0, 68, 800, 2}, CYAN);
     drawText(fontBig, "HACKGRID", 30, 8, GREEN);
@@ -291,7 +328,7 @@ void loop() {
     drawTextRight(fontSmall, "SCORE", 770, 8, GREY);
     drawTextRight(fontBig, pad(dispScore), 770, 26, YELLOW);
 
-    // ----- room progress -----
+    // room progress
     int xs[3] = {140, 400, 660};
     for (int i = 0; i < 2; i++)
         fillRect({xs[i] + 22, 94, xs[i + 1] - xs[i] - 44, 4}, i < current ? GREEN : DARK);
@@ -309,43 +346,42 @@ void loop() {
     }
 
     if (state == PLAYING) {
-        drawText(fontBig, puzzles[current].title, 30 + ox, 150, CYAN);
+        drawText(fontBig, puzzles[current].title, 30 + ox, 146, CYAN);
+        drawText(fontSmall, puzzles[current].story, 32 + ox, 186, GREY, 740);
 
-        // puzzle panel with typewriter text
-        SDL_Rect panel = {30 + ox, 200, 740, 170};
+        SDL_Rect panel = {30 + ox, 236, 740, 146};
         fillRect(panel, PANELA);
         glowRect(panel, CYAN);
         const std::string& full = puzzles[current].prompt;
         size_t n = std::min(full.size(), (size_t)((t - promptStart) / 18));
-        drawText(font, full.substr(0, n), 50 + ox, 215, WHITE, 700);
+        drawText(font, full.substr(0, n), 50 + ox, 248, WHITE, 700);
 
-        // input box
-        SDL_Rect input = {30 + ox, 392, 740, 56};
+        SDL_Rect input = {30 + ox, 398, 740, 56};
         fillRect(input, INPUTA);
         glowRect(input, GREEN);
         std::string cursor = ((t / 500) % 2 == 0) ? "_" : " ";
-        drawText(font, "Answer: " + answer + cursor, 48 + ox, 405, GREEN);
-        drawText(fontSmall, "Type ? for a hint (costs 20 points)", 32, 460, GREY);
+        drawText(font, "Answer: " + answer + cursor, 48 + ox, 411, GREEN);
+        drawText(fontSmall, "Type ? for a hint (costs 20 points)", 32, 466, GREY);
 
-        // message
-        drawText(font, message, 32, 500, msgColor, 740);
+        drawText(font, message, 32, 505, msgColor, 740);
     } else {
-        SDL_Rect panel = {100, 170, 600, 280};
+        SDL_Rect panel = {100, 170, 600, 300};
         fillRect(panel, PANELA);
         if (state == WON) {
             glowRect(panel, GREEN);
-            drawTextCentered(fontBig, "YOU ESCAPED!", 400, 215, GREEN);
-            drawTextCentered(font, "Final score: " + std::to_string(score), 400, 290, WHITE);
+            drawTextCentered(fontBig, "YOU ESCAPED!", 400, 205, GREEN);
+            drawTextCentered(font, "NULL-SEC could not hold you.", 400, 265, WHITE);
+            drawTextCentered(font, "Final score: " + std::to_string(score), 400, 320, YELLOW);
         } else {
             glowRect(panel, RED);
             int a = 150 + (int)(105 * std::sin(t * 0.012f));
-            drawTextCentered(fontBig, "GAME OVER", 400, 215, {255, 70, 90, (Uint8)a});
-            drawTextCentered(font, "Score: " + std::to_string(score), 400, 290, WHITE);
+            drawTextCentered(fontBig, "LOCKDOWN", 400, 205, {255, 70, 90, (Uint8)a});
+            drawTextCentered(font, "W4RD3N sealed the facility.", 400, 265, WHITE);
+            drawTextCentered(font, "Score: " + std::to_string(score), 400, 320, YELLOW);
         }
-        drawTextCentered(font, "Press Enter to play again", 400, 370, YELLOW);
+        drawTextCentered(font, "Press Enter to try again", 400, 395, YELLOW);
     }
 
-    // confetti
     if (state == WON) {
         for (auto& c : confetti) {
             c.y += c.vy;
@@ -354,6 +390,40 @@ void loop() {
             fillRect({(int)c.x, (int)c.y, 6, 10}, c.c);
         }
     }
+}
+
+void loop() {
+    Uint32 t = SDL_GetTicks();
+
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_RETURN) {
+            if (state == INTRO) {
+                introPage++;
+                introStart = SDL_GetTicks();
+                if (introPage > 2) startGame();
+            } else if (state == PLAYING) {
+                submit();
+            } else {
+                restart();
+            }
+            continue;
+        }
+        if (state != PLAYING) continue;
+        if (e.type == SDL_TEXTINPUT) answer += e.text.text;
+        if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_BACKSPACE && !answer.empty())
+            answer.pop_back();
+    }
+
+    if (dispScore < score) dispScore = std::min(score, dispScore + 2);
+    int ox = (int)(std::sin(t * 0.06f) * shake);
+    shake *= 0.92f;
+    if (shake < 0.3f) shake = 0;
+
+    drawBackground(t);
+
+    if (state == INTRO) drawIntro(t);
+    else drawGame(t, ox);
 
     // scanlines
     for (int y = 0; y < 600; y += 3) fillRect({0, y, 800, 1}, {0, 0, 0, 22});
@@ -375,6 +445,7 @@ int main() {
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     srand(SDL_GetTicks());
 
+    fontHuge = TTF_OpenFont("font.ttf", 72);
     fontBig = TTF_OpenFont("font.ttf", 32);
     font = TTF_OpenFont("font.ttf", 24);
     fontSmall = TTF_OpenFont("font.ttf", 18);
@@ -391,6 +462,7 @@ int main() {
         rainSpeed[c] = 1.0f + (rand() % 20) / 10.0f;
     }
 
+    introStart = SDL_GetTicks();
     promptStart = SDL_GetTicks();
     SDL_StartTextInput();
     emscripten_set_main_loop(loop, 0, 1);
