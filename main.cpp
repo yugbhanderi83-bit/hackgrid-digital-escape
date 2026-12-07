@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <algorithm>
+#include "save.h"
 
 struct Puzzle {
     std::string title;
@@ -234,6 +235,15 @@ void drawBackground(Uint32 t) {
 void startGame() {
     state = PLAYING;
     promptStart = SDL_GetTicks();
+    int room = loadRoom();
+    if (room > 0 && room < (int)puzzles.size()) {
+        current = room;
+        score = loadScore();
+        dispScore = score;
+        lives = loadLives();
+        message = "Welcome back! Progress restored.";
+        msgColor = GREEN;
+    }
 }
 
 void submit() {
@@ -261,6 +271,9 @@ void submit() {
         if (current >= (int)puzzles.size()) {
             state = WON;
             spawnConfetti();
+            clearProgress();
+        } else {
+            saveProgress(current, score, lives);
         }
     } else {
         lives--;
@@ -269,9 +282,11 @@ void submit() {
         flash = 90;
         if (lives <= 0) {
             state = LOST;
+            clearProgress();
         } else {
             message = "ALARM! Wrong answer. Lives left: " + std::to_string(lives);
             msgColor = RED;
+            saveProgress(current, score, lives);
         }
     }
     answer = "";
