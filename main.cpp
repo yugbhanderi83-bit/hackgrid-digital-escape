@@ -12,7 +12,7 @@
 
 struct Confetti { float x, y, vx, vy; SDL_Color c; };
 
-enum State { INTRO, PLAYING, WON, LOST };
+enum State { INTRO, PLAYING, EXPLAIN, WON, LOST };
 
 SDL_Window* window;
 SDL_Renderer* renderer;
@@ -38,12 +38,10 @@ const int MAX_LIVES = 3;
 const int COLS = 40;
 const int GLYPHS = 12;
 
-const char* ROOM_NAMES[3] = {"ENCRYPTED", "BINARY VAULT", "INBOX"};
-
 const std::string STORY_TEXT =
     "YEAR 2087. You are Subject 0x1, a hacker caught breaking into a megacorp network.\n\n"
     "Your sentence: life inside NULL-SEC, a prison that exists only as code.\n\n"
-    "The warden AI, W4RD3N, locks every door with a puzzle. Crack all three and you walk free.\n\n"
+    "The warden AI, W4RD3N, locks every door with a puzzle. Crack every door and you walk free.\n\n"
     "But every wrong answer sets off an alarm. Three alarms and the prison goes into permanent lockdown.";
 
 const std::string HOWTO_TEXT =
@@ -51,7 +49,7 @@ const std::string HOWTO_TEXT =
     "- Press Enter to submit it.\n\n"
     "- Type ? for a hint. Each hint costs 20 points.\n\n"
     "- You have 3 lives. A wrong answer triggers an alarm and costs one life.\n\n"
-    "- Solve all 3 rooms to escape.";
+    "- Solve every room to escape.";
 
 int current = 0;
 int hintsUsed = 0;
@@ -221,6 +219,32 @@ void startGame() {
     }
 }
 
+std::string trimSpaces(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t");
+    if (a == std::string::npos) return "";
+    size_t b = s.find_last_not_of(" \t");
+    return s.substr(a, b - a + 1);
+}
+
+bool isCorrect(const std::string& typed, const std::string& correct) {
+    return toUpper(trimSpaces(typed)) == toUpper(trimSpaces(correct));
+}
+
+void advanceRoom() {
+    current++;
+    hintsUsed = 0;
+    promptStart = SDL_GetTicks();
+    message = "Type your answer and press Enter.";
+    msgColor = YELLOW;
+    if (current >= (int)puzzles.size()) {
+        state = WON;
+        spawnConfetti();
+        clearProgress();
+    } else {
+        state = PLAYING;
+    }
+}
+
 void submit() {
     if (state != PLAYING || answer.empty()) return;
 
@@ -233,23 +257,15 @@ void submit() {
             message = "No more hints.";
             msgColor = YELLOW;
         }
-    } else if (toUpper(answer) == puzzles[current].answer) {
+    } else if (isCorrect(answer, puzzles[current].answer)) {
         int points = 100 - hintsUsed * 20;
         score += points;
-        message = "Door unlocked! +" + std::to_string(points) + " points.";
+        message = "+" + std::to_string(points) + " points";
         msgColor = GREEN;
         flashColor = GREEN;
         flash = 70;
-        current++;
-        hintsUsed = 0;
-        promptStart = SDL_GetTicks();
-        if (current >= (int)puzzles.size()) {
-            state = WON;
-            spawnConfetti();
-            clearProgress();
-        } else {
-            saveProgress(current, score, lives);
-        }
+        state = EXPLAIN;
+        if (current + 1 < (int)puzzles.size()) saveProgress(current + 1, score, lives);
     } else {
         lives--;
         shake = 14;
@@ -318,21 +334,26 @@ void drawGame(Uint32 t, int ox) {
     drawTextRight(fontSmall, "SCORE", 770, 8, GREY);
     drawTextRight(fontBig, pad(dispScore), 770, 26, YELLOW);
 
-    // room progress
-    int xs[3] = {140, 400, 660};
-    for (int i = 0; i < 2; i++)
-        fillRect({xs[i] + 22, 94, xs[i + 1] - xs[i] - 44, 4}, i < current ? GREEN : DARK);
-    for (int i = 0; i < 3; i++) {
-        bool done = i < current;
+    // room progress (adapts to the number of puzzles)
+    int total = (int)puzzles.size();
+    int left = 100, right = 700;
+    for (int i = 0; i < total - 1; i++) {
+        int x1 = left + (right - left) * i / (total - 1);
+        int x2 = left + (right - left) * (i + 1) / (total - 1);
+        fillRect({x1 + 22, 94, x2 - x1 - 44, 4}, i < current ? GREEN : DARK);
+    }
+    for (int i = 0; i < total; i++) {
+        int x = (total == 1) ? 400 : left + (right - left) * i / (total - 1);
+        bool done = i < current || (state == EXPLAIN && i == current);
         bool now = (i == current && state == PLAYING);
         SDL_Color col = done ? GREEN : (now ? YELLOW : DARK);
         if (now) {
             int pr = 20 + (int)(3 * std::sin(t * 0.008f));
-            fillCircle(xs[i], 96, pr, {255, 220, 100, 60});
+            fillCircle(x, 96, pr, {255, 220, 100, 60});
         }
-        fillCircle(xs[i], 96, 16, col);
-        drawTextCentered(fontSmall, std::to_string(i + 1), xs[i], 86, {10, 20, 40, 255});
-        drawTextCentered(fontSmall, ROOM_NAMES[i], xs[i], 118, done ? GREEN : (now ? YELLOW : GREY));
+        fillCircle(x, 96, 16, col);
+        drawTextCentered(fontSmall, std::to_string(i + 1), x, 86, {10, 20, 40, 255});
+        drawTextCentered(fontSmall, puzzles[i].shortName, x, 118, done ? GREEN : (now ? YELLOW : GREY));
     }
 
     if (state == PLAYING) {
@@ -354,6 +375,15 @@ void drawGame(Uint32 t, int ox) {
         drawText(fontSmall, "Type ? for a hint (costs 20 points)", 32, 466, GREY);
 
         drawText(font, message, 32, 505, msgColor, 740);
+    } else if (state == EXPLAIN) {
+        SDL_Rect panel = {30, 160, 740, 340};
+        fillRect(panel, PANELA);
+        glowRect(panel, GREEN);
+        drawText(fontBig, "DOOR UNLOCKED!", 50, 175, GREEN);
+        drawText(font, "Answer: " + puzzles[current].answer + "     " + message, 50, 225, YELLOW, 700);
+        drawText(fontSmall, "WHY IS THIS THE ANSWER?", 50, 275, GREY);
+        drawText(font, puzzles[current].explanation, 50, 305, WHITE, 700);
+        drawTextCentered(font, "Press Enter to continue", 400, 530, YELLOW);
     } else {
         SDL_Rect panel = {100, 170, 600, 300};
         fillRect(panel, PANELA);
@@ -394,6 +424,8 @@ void loop() {
                 if (introPage > 2) startGame();
             } else if (state == PLAYING) {
                 submit();
+            } else if (state == EXPLAIN) {
+                advanceRoom();
             } else {
                 restart();
             }
