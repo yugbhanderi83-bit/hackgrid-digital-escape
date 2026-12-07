@@ -334,26 +334,18 @@ void drawGame(Uint32 t, int ox) {
     drawTextRight(fontSmall, "SCORE", 770, 8, GREY);
     drawTextRight(fontBig, pad(dispScore), 770, 26, YELLOW);
 
-    // room progress (adapts to the number of puzzles)
+    // room progress (one segment per room)
     int total = (int)puzzles.size();
-    int left = 100, right = 700;
-    for (int i = 0; i < total - 1; i++) {
-        int x1 = left + (right - left) * i / (total - 1);
-        int x2 = left + (right - left) * (i + 1) / (total - 1);
-        fillRect({x1 + 22, 94, x2 - x1 - 44, 4}, i < current ? GREEN : DARK);
-    }
+    int segGap = 4;
+    int segW = (740 - segGap * (total - 1)) / total;
     for (int i = 0; i < total; i++) {
-        int x = (total == 1) ? 400 : left + (right - left) * i / (total - 1);
-        bool done = i < current || (state == EXPLAIN && i == current);
+        bool done = i < current || (state == EXPLAIN && i == current) || state == WON;
         bool now = (i == current && state == PLAYING);
         SDL_Color col = done ? GREEN : (now ? YELLOW : DARK);
-        if (now) {
-            int pr = 20 + (int)(3 * std::sin(t * 0.008f));
-            fillCircle(x, 96, pr, {255, 220, 100, 60});
-        }
-        fillCircle(x, 96, 16, col);
-        drawTextCentered(fontSmall, std::to_string(i + 1), x, 86, {10, 20, 40, 255});
-        drawTextCentered(fontSmall, puzzles[i].shortName, x, 118, done ? GREEN : (now ? YELLOW : GREY));
+        fillRect({30 + i * (segW + segGap), 84, segW, 10}, col);
+    }
+    if ((state == PLAYING || state == EXPLAIN) && current < total) {
+        drawTextCentered(fontSmall, "ROOM " + std::to_string(current + 1) + " OF " + std::to_string(total) + "  -  " + puzzles[current].shortName, 400, 100, GREY);
     }
 
     if (state == PLAYING) {
