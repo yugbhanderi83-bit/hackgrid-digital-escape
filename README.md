@@ -2,19 +2,18 @@
 
 A browser-based escape-room puzzle game made for SDSLabs Winter of Code.
 
+**Play it here:** https://yugbhanderi83-bit.github.io/hackgrid-digital-escape/
+
 You are Subject 0x1, a hacker locked inside NULL-SEC, a prison made of code. Solve a puzzle in each room to unlock the next door and escape. Wrong answers trigger alarms, and three alarms put the prison into lockdown.
 
 ## Rooms
 
-1. Encrypted Room - decode a Caesar cipher (basic cryptography)
-2. Binary Vault - convert binary to decimal (number systems)
-3. Suspicious Inbox - spot a phishing email (cybersecurity awareness)
-4. Network Maze - trace a data path through routers (networking)
+15 rooms, each with a different type of puzzle: Caesar cipher, binary, logic gates, number patterns, networks, server logs, firewall rules, ASCII, data storage, brute force, code tracing, shortest route, checksum, binary search, and a final two-layer lock.
 
 ## Features
 
 - Story intro and how-to-play screens
-- 3 lives, hints that cost points, and a score
+- 3 lives per room, hints that cost points, and a score
 - Answers are not case-sensitive
 - After each room, the game explains why the answer is correct
 - Progress is saved in the browser, so you can continue later
